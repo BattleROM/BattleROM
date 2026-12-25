@@ -1,0 +1,18 @@
+[package]
+name = "btsim_core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "BattleTech Monte Carlo engine: a step-for-step translation of the Python (INTEGRATION__RUST_PORT.md)"
+
+[dependencies]
+indexmap = { version = "2", features = ["serde"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ryu = "1"
+fancy-regex = "0.14"
+# fdlibm's atan, bit for bit as Java's StrictMath (caspar::mm_radian: MegaMek's hex line)
+libm = "0.2"
+
+[features]
+# the memory counter (src/memtag.rs): without it `memtag::scope` and `set` do nothing at all
+memtag = []

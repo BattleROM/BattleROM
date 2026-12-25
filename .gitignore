@@ -1,0 +1,29 @@
+__pycache__/
+*.pyc
+.file_picker_state.json
+run_stats/
+lethality_graphs/
+replays/
+saved_states/
+fastcore/target/
+stats/
+engine/fixtures/
+engine/target/
+engine/fuzz/
+trial_records/progress/
+
+# MegaMek bridge build output (megamek_bridge/build.sh)
+megamek_bridge/build/
+
+# Combat Lab (engine/lab): its list cache, and units / boards it unpacked from data/meks.zip, data/units.zip and data/maps.zip
+lab_cache/
+data/meks/
+data/units/
+data/maps/
+
+# Combat Lab in the browser (tools/build_web_lab.py): the finished static site
+web_lab/
+data/_modified/
+
+# P38 tabs mockup (tools/make_tabs_mockup.py): built output, published as an Artifact
+build/tabs_mockup/

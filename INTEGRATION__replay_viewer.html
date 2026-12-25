@@ -1,0 +1,1114 @@
+<meta charset="utf-8">
+<title>Battle Replay</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--
+INTEGRATION__replay_viewer.html (NEW 2026-10-20, Claude) - the page
+INTEGRATION__replay.render() fills with one battle's data (the JSON in the
+"replay-data" script below). Plain HTML / CSS / JS, no libraries; works opened
+straight from disk or published as a link.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a mapsheet on the left (hex board, then the step's log), the two
+   record sheets on the right; one column on a phone. */
+:root {
+  --bg: #edf0ea;          /* page: pale mapsheet green-grey */
+  --panel: #f8f9f5;
+  --ink: #1c231e;
+  --muted: #5c675f;
+  --line: #c8cfc5;
+  --hex: #e2e7dc;
+  --hex-edge: #b9c2b4;
+  --woods-light: #bcd2a2;
+  --woods-heavy: #93b47c;
+  --water: #a8c6dc;
+  --building: #8f8a84;
+  --paved: #d3cfc4;
+  --rough: #cfc3a6;
+  --red: #b33f2a;
+  --blue: #2c62a6;
+  --t3: #2f7d4f; --t4: #a8761c; --t5: #7a4fa0; --t6: #1f8a8a; --t7: #b0447a; --t8: #6b6f3a;
+  --hit: #9a3412;
+  --good: #3f6b2a;
+  --armor: #6f7f5a;
+  --structure: #a8742c;
+  --font-display: "Saira Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131714; --panel: #1a1f1b; --ink: #e3e8e1; --muted: #98a49b; --line: #313a33;
+    --hex: #1f2620; --hex-edge: #36413a; --woods-light: #2f4627; --woods-heavy: #40602f; --water: #22405a;
+    --building: #4a4642; --paved: #34352f; --rough: #3e3a2c;
+    --red: #e46a52; --blue: #5d95de; --hit: #f0915f; --good: #8fc26f; --armor: #9fb184; --structure: #d6a052;
+    --t3: #6cc08a; --t4: #dfb257; --t5: #b48ad8; --t6: #5fc4c4; --t7: #e48bb8; --t8: #b2b66a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131714; --panel: #1a1f1b; --ink: #e3e8e1; --muted: #98a49b; --line: #313a33;
+  --hex: #1f2620; --hex-edge: #36413a; --woods-light: #2f4627; --woods-heavy: #40602f; --water: #22405a;
+  --building: #4a4642; --paved: #34352f; --rough: #3e3a2c;
+  --red: #e46a52; --blue: #5d95de; --hit: #f0915f; --good: #8fc26f; --armor: #9fb184; --structure: #d6a052;
+  --t3: #6cc08a; --t4: #dfb257; --t5: #b48ad8; --t6: #5fc4c4; --t7: #e48bb8; --t8: #b2b66a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+  padding-block: 20px 32px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+
+header { display: grid; gap: 4px; }
+h1 {
+  font-family: var(--font-display); font-weight: 700; font-size: 2rem; line-height: 1.05;
+  margin: 0; text-wrap: balance; letter-spacing: 0.01em;
+}
+h1 .vs { color: var(--muted); font-weight: 500; padding: 0 0.25em; }
+h1 .team { white-space: nowrap; }
+.meta { color: var(--muted); margin: 0; }
+
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+}
+.controls .buttons { display: flex; gap: 4px; }
+button {
+  font: 500 13px var(--font-body); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; cursor: pointer; min-width: 38px;
+}
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.step-label { display: grid; min-width: 0; }
+.step-label strong { font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; line-height: 1.1; }
+.step-label span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#scrub { flex: 1 1 220px; min-width: 0; accent-color: var(--ink); }
+.keys { color: var(--muted); font-size: 12px; }
+
+.main {
+  display: grid; gap: 16px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas: "map side" "log side";
+  align-items: start;
+}
+.map { grid-area: map; }
+.side { grid-area: side; display: grid; gap: 12px; }
+.log { grid-area: log; }
+@media (max-width: 860px) {
+  .main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "map" "side" "log"; }
+}
+
+.map, .log, .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.map { padding: 8px; }
+.map svg { display: block; width: 100%; height: auto; max-height: 78vh; }
+/* the 3D tabletop (tabletop.js, loaded from beside this page when it is there): the board is a canvas under the svg, which then only carries the marks */
+.map { position: relative; }
+.map.tt { height: 72vh; min-height: 420px; }
+.map.tt .tt-host { position: absolute; inset: 8px; overflow: hidden; border-radius: 4px; background: #0b121c; }
+.map.tt svg { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); max-height: none; z-index: 1; touch-action: none; }
+.map.tt .legend { display: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; padding: 6px 4px 0; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--hex-edge); }
+
+/* Event search (INTEGRATION__EVENTS.md) */
+.evsearch { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
+.evsearch summary { cursor: pointer; font: 700 1.1rem var(--font-display); }
+.evsearch .row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; margin: 8px 0; }
+.evsearch label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.evsearch input, .evsearch select, .evsearch textarea { font: 13px var(--font-mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+.evsearch textarea { width: 100%; min-height: 4.5em; }
+.evsearch .results { list-style: none; margin: 8px 0 0; padding: 0; max-height: 240px; overflow: auto; font-size: 12.5px; }
+.evsearch .results li { border-top: 1px solid var(--line); padding: 4px 2px; cursor: pointer; }
+.evsearch .results li:hover, .evsearch .results li.on { background: var(--hex); }
+.evsearch .results small { color: var(--muted); display: block; font-family: var(--font-mono); }
+.evsearch .msg { color: var(--muted); font-size: 12.5px; margin: 4px 0; }
+
+/* Record sheets */
+.sheet { padding: 12px; display: grid; gap: 8px; }
+.sheet-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sheet-head .side-tag {
+  font: 700 11px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--panel); border-radius: 3px; padding: 2px 6px;
+}
+.sheet-head h2 { font-family: var(--font-display); font-size: 1.35rem; font-weight: 700; margin: 0; line-height: 1.1; }
+.sheet-head .tons { color: var(--muted); font-size: 12px; }
+.sheet.compact { padding: 8px 12px; }
+.sheet.compact .sheet-head { cursor: pointer; }
+.sheet.acting { box-shadow: 0 0 0 2px var(--ink); }
+.sheet .sheet-head h2 .n { color: var(--muted); font-weight: 500; font-size: 0.95rem; }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+.chip { font: 600 11px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; border-radius: 3px; padding: 2px 6px; border: 1px solid currentColor; }
+.chip.dead { color: var(--hit); }
+.chip.warn { color: var(--structure); }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.stats b { color: var(--ink); font-weight: 600; }
+.hpbar { height: 6px; background: var(--hex); border-radius: 3px; overflow: hidden; }
+.hpbar > div { height: 100%; }
+
+table.locs { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+table.locs th { text-align: left; font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 2px 4px; }
+table.locs td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
+table.locs td.loc { font-weight: 600; width: 2.6em; }
+table.locs tr.gone td { color: var(--muted); text-decoration: line-through; }
+.cell { display: grid; grid-template-columns: minmax(28px, 1fr) auto; gap: 6px; align-items: center; }
+.bar { height: 6px; background: var(--hex); border-radius: 3px; overflow: hidden; }
+.bar > div { height: 100%; }
+.num { white-space: nowrap; }
+.delta { color: var(--hit); font-weight: 600; margin-left: 3px; }
+
+/* Log */
+.log { padding: 10px 12px; min-width: 0; }
+.log h3 { font: 600 11px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.log pre {
+  margin: 0; font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 60vh; overflow: auto;
+}
+.log .tag { font-weight: 500; color: var(--muted); }
+.log h3 .logmode { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 10px; }
+.heatsel { font-size: 12px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+.heatsel select { font: inherit; }
+.log .sect { color: var(--muted); font-weight: 600; }
+.log .hit { color: var(--hit); font-weight: 500; }
+.log .big { color: var(--hit); font-weight: 600; }
+.log .u { font-weight: 600; }
+.empty { color: var(--muted); font-style: italic; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1 id="title">Battle replay</h1>
+    <p class="meta" id="meta"></p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Replay controls">
+    <div class="buttons">
+      <button id="prevTurn" title="Previous turn (Shift+Left)">&#x23EE;</button>
+      <button id="prev" title="Previous step (Left)">&#x25C0;</button>
+      <button id="play" title="Play / pause (Space)">Play</button>
+      <button id="next" title="Next step (Right)">&#x25B6;</button>
+      <button id="nextTurn" title="Next turn (Shift+Right)">&#x23ED;</button>
+      <button id="view3d" title="Look at the battle on a 3D tabletop (wheel zooms, drag pans, right-drag or two fingers turn)" hidden>3D</button>
+    </div>
+    <div class="step-label"><strong id="stepTitle"></strong><span id="stepCount"></span></div>
+    <input type="range" id="scrub" min="0" value="0" aria-label="Step">
+    <label class="heatsel" id="heatBox" hidden title="What Princess's memory of where her team has stood looks like at this step: a team shows its whole map, a unit only the part it could reach this turn">Heat map <select id="heatSel"></select></label>
+        <span class="keys">Left / Right: step &middot; Shift: turn &middot; Space: play</span>
+  </div>
+
+  <details class="evsearch" id="evsearch">
+    <summary>Search events</summary>
+    <p class="msg" id="evmsg"></p>
+    <div id="evform">
+      <div class="row">
+        <label>Prepared search <select id="evpreset"></select></label>
+        <label>Event type <select id="evkind"></select></label>
+        <label>Filters <input id="evwhere" size="26" placeholder="s=Engine, d>=5, u=Red 1"></label>
+        <label>Group by <input id="evgroup" size="8" placeholder="u,t,p"></label>
+        <label>Count <input id="evcount" size="6" placeholder=">=4"></label>
+        <button id="evrun">Search</button>
+      </div>
+      <label class="msg">Query (JSON: sequences use several steps, see engine/lab/web/events_query.js) <textarea id="evjson" spellcheck="false"></textarea></label>
+      <div class="msg" id="evcounts"></div>
+      <ul class="results" id="evresults"></ul>
+    </div>
+  </details>
+
+  <div class="main">
+    <section class="map" aria-label="Map">
+      <svg id="board" role="img" aria-label="Hex map with every mech"></svg>
+      <div class="legend" id="legend"></div>
+    </section>
+    <aside class="side" id="sheets"></aside>
+    <section class="log">
+      <h3>Log for this step <label class="logmode" id="logmodeBox" hidden><input type="checkbox" id="logmode" checked> one unit at a time, one weapon at a time</label></h3>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</div>
+
+<script id="replay-data" type="application/json">__REPLAY_JSON__</script>
+<script id="events-examples" type="application/json">[
+ {
+  "name": "engine-hits-4",
+  "what": "a 'Mech takes 4 or more engine critical hits in one turn and phase",
+  "query": {
+   "steps": [
+    {
+     "kind": "CRIT",
+     "where": {
+      "s": "Engine"
+     }
+    }
+   ],
+   "group": [
+    "u",
+    "t",
+    "p"
+   ],
+   "count": {
+    "gte": 4
+   }
+  }
+ },
+ {
+  "name": "mutual-gyro",
+  "what": "two different units each lose their gyro in the same turn (a 1v1 where both kill the other's gyro)",
+  "query": {
+   "steps": [
+    {
+     "as": "a",
+     "kind": "COMPONENT_DESTROYED",
+     "where": {
+      "s": "Gyro"
+     }
+    },
+    {
+     "as": "b",
+     "kind": "COMPONENT_DESTROYED",
+     "where": {
+      "s": "Gyro",
+      "u": {
+       "ne": "$a.u"
+      }
+     }
+    }
+   ],
+   "same": [
+    "t"
+   ],
+   "ordered": false
+  }
+ },
+ {
+  "name": "tag-then-homing",
+  "what": "a TAG designation that hit, then a homing missile hit on the same target in the same turn",
+  "query": {
+   "steps": [
+    {
+     "as": "a",
+     "kind": "TAG_DESIGNATE",
+     "where": {
+      "ok": true
+     }
+    },
+    {
+     "as": "b",
+     "kind": "HOMING_HIT",
+     "where": {
+      "o": "$a.o"
+     }
+    }
+   ],
+   "same": [
+    "t"
+   ]
+  }
+ },
+ {
+  "name": "stand-then-charge",
+  "what": "a unit tries to stand, then is charged the same turn",
+  "query": {
+   "steps": [
+    {
+     "as": "a",
+     "kind": "STAND_ATTEMPT"
+    },
+    {
+     "as": "b",
+     "kind": "PHYS_CHARGE",
+     "where": {
+      "o": "$a.u"
+     }
+    }
+   ],
+   "same": [
+    "t"
+   ]
+  }
+ },
+ {
+  "name": "ammo-explosion-no-case",
+  "what": "an ammo explosion in a location with no CASE",
+  "query": {
+   "steps": [
+    {
+     "kind": "AMMO_EXPLOSION",
+     "where": {
+      "s": "no_case"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "fall-then-pilot-hit",
+  "what": "a fall and a pilot hit on the same unit in the same turn",
+  "query": {
+   "steps": [
+    {
+     "as": "a",
+     "kind": "FALL"
+    },
+    {
+     "as": "b",
+     "kind": "PILOT_HIT",
+     "where": {
+      "u": "$a.u"
+     }
+    }
+   ],
+   "same": [
+    "t"
+   ]
+  }
+ }
+]</script>
+<script id="events-query-js">
+// BEGIN events_query.js
+/* EVENT SEARCH: the one query engine (INTEGRATION__EVENTS.md). The replay tab runs it in the browser and tools/search_events.py
+ * runs the SAME file under node (tools/events_search_runner.js), so a query gives the same answer in both places.
+ *
+ * An event is {k kind, t turn, p phase, u unit, o other, tn, r roll, ok, d dmg, l loc, s sub, w what, n} (events.rs). A battle's
+ * events come in the order they happened; `teams` maps a unit to its team (derived fields u_team and o_team).
+ *
+ * A query:
+ *   { name, steps: [ {as, kind, where} ... ], same: ["t","p"], ordered: true, group: ["u","t","p"], count: {gte: 4} }
+ *   steps    one or more events to find, in this order (ordered: false = any order). `kind` is one name or a list.
+ *   where    {field: value | {eq, ne, gt, gte, lt, lte, in, nin, re}}. A value "$a.u" means the field `u` of the event step `a`
+ *            matched (so a later step can say "the same unit": {o: "$a.u"}). Fields: k t p u o tn r ok d l s w n u_team o_team.
+ *   same     fields every event of a match must share: ["t"] = the same turn, ["t","p"] = the same turn and phase.
+ *   group    (one step only) count the step's events per group of these fields; each group that passes `count` is one match.
+ *   count    {gte, lte, eq ...}: the group's size (or, with no group, the battle's count of the step's events) must pass.
+ * A match = {t, p, events: [the events found], units, group?}. A battle's matches are capped (MAX_MATCHES); `capped` says so.
+ */
+(function (root) {
+  "use strict";
+  var MAX_MATCHES = 500;
+  var FIELDS = ["k", "t", "p", "u", "o", "tn", "r", "ok", "d", "l", "s", "w", "n"];
+
+  function fieldOf(ev, f, teams) {
+    if (f === "u_team") return ev.u === undefined ? undefined : teams[ev.u];
+    if (f === "o_team") return ev.o === undefined ? undefined : teams[ev.o];
+    return ev[f];
+  }
+
+  function cmp(have, cond, bound, teams) {
+    if (cond === null || typeof cond !== "object") return eq(have, resolve(cond, bound, teams));
+    for (var op in cond) {
+      var want = resolve(cond[op], bound, teams);
+      if (op === "eq") { if (!eq(have, want)) return false; }
+      else if (op === "ne") { if (eq(have, want)) return false; }
+      else if (op === "gt") { if (!(have !== undefined && have > want)) return false; }
+      else if (op === "gte") { if (!(have !== undefined && have >= want)) return false; }
+      else if (op === "lt") { if (!(have !== undefined && have < want)) return false; }
+      else if (op === "lte") { if (!(have !== undefined && have <= want)) return false; }
+      else if (op === "in") { if (!want.some(function (w) { return eq(have, resolve(w, bound, teams)); })) return false; }
+      else if (op === "nin") { if (want.some(function (w) { return eq(have, resolve(w, bound, teams)); })) return false; }
+      else if (op === "re") { if (!(typeof have === "string" && new RegExp(want).test(have))) return false; }
+      else throw new Error("unknown condition operator " + op);
+    }
+    return true;
+  }
+
+  function eq(a, b) { return a === b || (a !== undefined && b !== undefined && String(a) === String(b)); }
+
+  /* "$a.u" -> the field u of the event bound as `a`; anything else is itself */
+  function resolve(v, bound, teams) {
+    if (typeof v === "string" && v.charAt(0) === "$") {
+      var dot = v.indexOf(".");
+      var name = v.substring(1, dot < 0 ? v.length : dot), f = dot < 0 ? "u" : v.substring(dot + 1);
+      var ev = bound[name];
+      if (!ev) throw new Error("the query refers to step '" + name + "' before it is matched");
+      return fieldOf(ev, f, teams);
+    }
+    return v;
+  }
+
+  function stepMatches(step, ev, bound, teams) {
+    if (step.kind !== undefined) {
+      if (Array.isArray(step.kind) ? step.kind.indexOf(ev.k) < 0 : step.kind !== ev.k) return false;
+    }
+    var where = step.where || {};
+    for (var f in where) {
+      if (!cmp(fieldOf(ev, f, teams), where[f], bound, teams)) return false;
+    }
+    return true;
+  }
+
+  function sameOk(same, events, teams) {
+    for (var i = 0; i < same.length; i++) {
+      var v = fieldOf(events[0], same[i], teams);
+      for (var j = 1; j < events.length; j++) if (!eq(fieldOf(events[j], same[i], teams), v)) return false;
+    }
+    return true;
+  }
+
+  function matchOf(events, extra) {
+    var units = [];
+    events.forEach(function (e) { [e.u, e.o].forEach(function (x) { if (x !== undefined && units.indexOf(x) < 0) units.push(x); }); });
+    var m = { t: events[0].t, p: events[0].p, events: events, units: units };
+    for (var k in extra || {}) m[k] = extra[k];
+    return m;
+  }
+
+  /* Runs a query on one battle's events. Returns {matches, capped}. */
+  function run(query, events, teams) {
+    teams = teams || {};
+    var steps = query.steps || [];
+    if (!steps.length) throw new Error("a query needs at least one step");
+    var same = query.same || [];
+    var ordered = query.ordered !== false;
+    var out = [], capped = false;
+
+    // GROUPED COUNT: one step, events counted per group
+    if (query.group || query.count) {
+      if (steps.length !== 1) throw new Error("group / count queries have exactly one step");
+      var hits = events.filter(function (e) { return stepMatches(steps[0], e, {}, teams); });
+      var cond = query.count || { gte: 1 };
+      var groups = {}, order = [];
+      hits.forEach(function (e) {
+        var key = JSON.stringify((query.group || []).map(function (f) { return fieldOf(e, f, teams); }));
+        if (!groups[key]) { groups[key] = []; order.push(key); }
+        groups[key].push(e);
+      });
+      order.forEach(function (key) {
+        var g = groups[key];
+        if (cmp(g.length, cond, {}, teams)) {
+          if (out.length >= MAX_MATCHES) { capped = true; return; }
+          var gv = {};
+          (query.group || []).forEach(function (f) { gv[f] = fieldOf(g[0], f, teams); });
+          out.push(matchOf(g, { count: g.length, group: gv }));
+        }
+      });
+      return { matches: out, capped: capped };
+    }
+
+    // SEQUENCE: depth-first over the steps; a later step may refer to an earlier one ($a.u)
+    var byKind = {};
+    events.forEach(function (e, i) { (byKind[e.k] = byKind[e.k] || []).push(i); });
+    var seen = {};
+    function candidates(step) {
+      if (step.kind === undefined) return events.map(function (_, i) { return i; });
+      var kinds = Array.isArray(step.kind) ? step.kind : [step.kind], idx = [];
+      kinds.forEach(function (k) { idx = idx.concat(byKind[k] || []); });
+      return idx.sort(function (a, b) { return a - b; });
+    }
+    function go(si, picked, bound) {
+      if (capped) return;
+      if (si === steps.length) {
+        var evs = picked.map(function (i) { return events[i]; });
+        if (!sameOk(same, evs, teams)) return;
+        var key = picked.slice().sort(function (a, b) { return a - b; }).join(",");
+        if (seen[key]) return;
+        seen[key] = true;
+        if (out.length >= MAX_MATCHES) { capped = true; return; }
+        out.push(matchOf(evs));
+        return;
+      }
+      var step = steps[si], cand = candidates(step);
+      var after = ordered && picked.length ? picked[picked.length - 1] : -1;
+      for (var c = 0; c < cand.length; c++) {
+        var i = cand[c];
+        if (ordered && i <= after) continue;
+        if (picked.indexOf(i) >= 0) continue;
+        var ev = events[i];
+        if (!stepMatches(step, ev, bound, teams)) continue;
+        // prune early on the "same" fields
+        if (picked.length && same.length && !sameOk(same, [events[picked[0]], ev], teams)) continue;
+        var nb = Object.assign({}, bound);
+        if (step.as) nb[step.as] = ev;
+        go(si + 1, picked.concat([i]), nb);
+        if (capped) return;
+      }
+    }
+    go(0, [], {});
+    return { matches: out, capped: capped };
+  }
+
+  /* A one-line description of an event, for result lists. */
+  function describe(ev) {
+    var parts = [ev.k];
+    if (ev.u !== undefined) parts.push(ev.u + (ev.o !== undefined ? " -> " + ev.o : ""));
+    else if (ev.o !== undefined) parts.push("-> " + ev.o);
+    ["s", "w", "l"].forEach(function (f) { if (ev[f] !== undefined && ev[f] !== "") parts.push(ev[f]); });
+    if (ev.tn !== undefined) parts.push("needs " + ev.tn);
+    if (ev.r !== undefined) parts.push("rolled " + ev.r);
+    if (ev.ok !== undefined) parts.push(ev.ok ? "yes" : "no");
+    if (ev.d !== undefined) parts.push(ev.d + " dmg");
+    if (ev.n !== undefined) parts.push("n=" + ev.n);
+    return parts.join(" ");
+  }
+
+  /* "s=Engine d>=5 u!=Red 1": FIELD(=|!=|>=|<=|>|<)VALUE terms, one per space-or-comma item, into a `where` object (the same
+   * syntax as tools/search_events.py's --where). Numbers and true / false are read as such. */
+  function parseWhere(text) {
+    var ops = [["!=", "ne"], [">=", "gte"], ["<=", "lte"], ["=", "eq"], [">", "gt"], ["<", "lt"]], where = {};
+    String(text || "").split(/[,;]+/).forEach(function (item) {
+      item = item.trim();
+      if (!item) return;
+      for (var i = 0; i < ops.length; i++) {
+        var at = item.indexOf(ops[i][0]);
+        if (at > 0) {
+          var f = item.substring(0, at).trim(), v = item.substring(at + ops[i][0].length).trim();
+          try { v = JSON.parse(v); } catch (e) { /* text */ }
+          (where[f] = where[f] || {})[ops[i][1]] = v;
+          return;
+        }
+      }
+      throw new Error("use FIELD=VALUE (or !=, >=, <=, >, <): " + item);
+    });
+    Object.keys(where).forEach(function (f) { if (Object.keys(where[f]).length === 1 && where[f].eq !== undefined) where[f] = where[f].eq; });
+    return where;
+  }
+
+  var api = { run: run, describe: describe, parseWhere: parseWhere, FIELDS: FIELDS, MAX_MATCHES: MAX_MATCHES };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.EventsQuery = api;
+})(typeof self !== "undefined" ? self : this);
+// END events_query.js
+</script>
+<script>
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("replay-data").textContent);
+  var steps = data.steps;
+  var SIDES = Object.keys(data.mechs);                       // the units, by label
+  var TEAMS = data.team_order || SIDES;                       // older replays: the two units are the two teams
+  var PALETTE = ["var(--red)", "var(--blue)", "var(--t3)", "var(--t4)", "var(--t5)", "var(--t6)", "var(--t7)", "var(--t8)"];
+  function teamOf(side) { return (data.teams && data.teams[side]) || side; }
+  function teamColour(team) {
+    if (data.colours && data.colours[team]) return data.colours[team];   // chosen in Combat Lab
+    if (team === "Red") return PALETTE[0];
+    if (team === "Blue") return PALETTE[1];
+    var i = TEAMS.filter(function (t) { return t !== "Red" && t !== "Blue"; }).indexOf(team);
+    return PALETTE[2 + (i < 0 ? 0 : i) % (PALETTE.length - 2)];
+  }
+  var many = SIDES.length > 4;                                // a big battle: record sheets fold up
+  var openSheets = {};
+  var COMPASS = { N: 0, NE: 1, SE: 2, S: 3, SW: 4, NW: 5 };
+  var R = 24, SQ3 = Math.sqrt(3);
+  var idx = 0, timer = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function sideVar(side) { return teamColour(teamOf(side)); }
+  function unitsOf(team) { return SIDES.filter(function (s) { return teamOf(s) === team; }); }
+  function teamName(team) {                                   // a lone unit shows its mech, a force its team name
+    var us = unitsOf(team);
+    return us.length === 1 ? data.mechs[us[0]].name : team + " (" + us.length + " units)";
+  }
+  function badge(side) {                                      // what is written on the map marker
+    var m = /(\d+)$/.exec(side);
+    return m ? m[1] : data.mechs[side].name.charAt(0);
+  }
+
+  // ---- header ----
+  function botOf(side) {          // which bot drove it (2026-10-27); older replays don't say
+    var b = data.mechs[side].bot;
+    return b ? ' <span class="tons">(' + esc(b.charAt(0).toUpperCase() + b.slice(1)) + ")</span>" : "";
+  }
+  var titleParts = TEAMS.map(function (t) {
+    var us = unitsOf(t);
+    var label = us.length === 1 ? esc(data.mechs[us[0]].name) + botOf(us[0]) : esc(t) + ' <span class="tons">(' + us.length + " units)</span>";
+    return '<span class="team" style="color:' + teamColour(t) + '">' + label + "</span>";
+  });
+  $("title").innerHTML = titleParts.join('<span class="vs">vs</span>');
+  document.title = TEAMS.map(function (t) { return unitsOf(t).length === 1 ? data.mechs[unitsOf(t)[0]].name : t; }).join(" vs ");
+  var res = data.result || {};
+  var outcome = res.winner === "Draw" || !res.winner ? "Draw after " + res.turns + " turns"
+    : teamName(res.winner) + " won on turn " + res.turns;
+  if (SIDES.length === 2 && res.winner && res.winner !== "Draw") {
+    var loserUnit = SIDES.filter(function (s) { return teamOf(s) !== res.winner; })[0];
+    if (loserUnit && res.causes && res.causes[loserUnit]) outcome += " (" + data.mechs[loserUnit].name + ": " + res.causes[loserUnit] + ")";
+  } else if (res.causes) {
+    var gone = SIDES.filter(function (s) { return res.causes[s]; });
+    outcome += " · " + gone.length + " of " + SIDES.length + " units destroyed";
+  }
+  $("meta").textContent = "Battle " + data.sim + " · seed " + data.seed + " · " + outcome;
+
+  // ---- board geometry: MegaMek flat-topped hexes, even columns half a hex lower; N is up ----
+  function centre(label) {
+    var c = parseInt(label.slice(0, 2), 10), r = parseInt(label.slice(2), 10);
+    return [R + (c - 1) * 1.5 * R, (SQ3 / 2) * R + (r - 1) * SQ3 * R + (c % 2 === 0 ? (SQ3 / 2) * R : 0)];
+  }
+  function hexPoints(cx, cy) {
+    var pts = [];
+    for (var i = 0; i < 6; i++) {
+      var a = Math.PI / 3 * i;
+      pts.push((cx + R * Math.cos(a)).toFixed(1) + "," + (cy + R * Math.sin(a)).toFixed(1));
+    }
+    return pts.join(" ");
+  }
+  var W = data.board.width, H = data.board.height;
+  var vbW = R * 2 + (W - 1) * 1.5 * R, vbH = SQ3 * R * H + (SQ3 / 2) * R;
+  var svg = $("board");
+  svg.setAttribute("viewBox", "-2 -2 " + (vbW + 4).toFixed(0) + " " + (vbH + 4).toFixed(0));
+
+  var NS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  var terrain = el("g", {}, svg);
+  var seen = { woods1: false, woods2: false, water: false, level: false, building: false, paved: false, rough: false, other: {} };
+  Object.keys(data.board.hexes).sort().forEach(function (label) {
+    var h = data.board.hexes[label], p = centre(label), f = h.f || {};
+    var fill = "var(--hex)";
+    var trees = f.woods || f.jungle;
+    if (f.road || f.pavement) { fill = "var(--paved)"; seen.paved = true; }
+    if (f.rough || f.rubble) { fill = "var(--rough)"; seen.rough = true; }
+    if (trees) { fill = String(trees) === "1" ? "var(--woods-light)" : "var(--woods-heavy)"; seen["woods" + (String(trees) === "1" ? 1 : 2)] = true; }
+    if (f.water && String(f.water) !== "0") { fill = "var(--water)"; seen.water = true; }
+    if (h.b) { fill = "var(--building)"; seen.building = true; }
+    el("polygon", { points: hexPoints(p[0], p[1]), fill: fill, stroke: "var(--hex-edge)", "stroke-width": h.l ? 1.6 : 0.8 }, terrain);
+    var t = el("text", { x: p[0], y: p[1] - R * 0.55, "text-anchor": "middle", "font-size": 6.5, fill: "var(--muted)", "font-family": "IBM Plex Mono, monospace" }, terrain);
+    t.textContent = label;
+    if (h.l) {
+      seen.level = true;
+      var lv = el("text", { x: p[0], y: p[1] + R * 0.72, "text-anchor": "middle", "font-size": 7.5, "font-weight": 600, fill: "var(--ink)" }, terrain);
+      lv.textContent = (h.b ? "B" : "L") + h.l;
+    }
+    if (f.water && String(f.water) !== "0") {
+      var dp = el("text", { x: p[0], y: p[1] + R * 0.12, "text-anchor": "middle", "font-size": 6.5, fill: "var(--muted)" }, terrain);
+      dp.textContent = "D" + f.water;
+    }
+    Object.keys(f).forEach(function (k) { if (k !== "woods" && k !== "water") seen.other[k] = true; });
+  });
+  var legend = [];
+  if (seen.woods1) legend.push('<span><i style="background:var(--woods-light)"></i>Light woods</span>');
+  if (seen.woods2) legend.push('<span><i style="background:var(--woods-heavy)"></i>Heavy woods</span>');
+  if (seen.water) legend.push('<span><i style="background:var(--water)"></i>Water (D1, D2... = depth)</span>');
+  if (seen.rough) legend.push('<span><i style="background:var(--rough)"></i>Rough / rubble</span>');
+  if (seen.paved) legend.push('<span><i style="background:var(--paved)"></i>Road / pavement</span>');
+  if (seen.building) legend.push('<span><i style="background:var(--building)"></i>Building (B3 = roof at level 3)</span>');
+  if (seen.level) legend.push("<span>L1, L2... = level</span>");
+  TEAMS.forEach(function (t) {
+    var us = unitsOf(t);
+    var what = us.length === 1 ? esc(data.mechs[us[0]].name) : us.length + " units";
+    legend.push('<span><i style="background:' + teamColour(t) + ';border-color:' + teamColour(t) + '"></i>' + esc(t) + ": " + what + "</span>");
+  });
+  legend.push("<span>Wedge = facing, line = torso twist, dashed = moved this step</span>");
+  $("legend").innerHTML = legend.join("");
+  // BUILDINGS THAT CAME DOWN (CORE_BUILDINGS): a step's fx.down lists them all, [hex, its level now, 1 = rubble]: drawn over the flat map, built into the 3D one
+  var fallen = el("g", { "pointer-events": "none" }, svg), fallenKey = "[]";
+  function drawFallen() {
+    var list = (steps[idx].fx && steps[idx].fx.down) || [], key = JSON.stringify(list);
+    fallen.innerHTML = "";
+    if (!is3d) list.forEach(function (d) {
+      var p = centre(d[0]);
+      el("polygon", { points: hexPoints(p[0], p[1]), fill: d[2] ? "var(--rough)" : "var(--hex)", stroke: "var(--hex-edge)", "stroke-width": d[1] ? 1.6 : 0.8 }, fallen);
+      var t = el("text", { x: p[0], y: p[1] - R * 0.55, "text-anchor": "middle", "font-size": 6.5, fill: "var(--muted)", "font-family": "IBM Plex Mono, monospace" }, fallen); t.textContent = d[0];
+      if (d[1]) { var lv = el("text", { x: p[0], y: p[1] + R * 0.72, "text-anchor": "middle", "font-size": 7.5, "font-weight": 600, fill: "var(--ink)" }, fallen); lv.textContent = "L" + d[1]; }
+    });
+    if (is3d && key !== fallenKey) {
+      fallenKey = key; var b = { width: data.board.width, height: data.board.height, hexes: Object.assign({}, data.board.hexes) };
+      list.forEach(function (d) { var f = {}, o = data.board.hexes[d[0]].f || {}; Object.keys(o).forEach(function (k) { if (k !== "building" && k !== "fire" && k.indexOf("bldg_") !== 0) f[k] = o[k]; }); if (d[2]) f.rubble = "1"; b.hexes[d[0]] = { l: d[1], f: f }; });
+      tt.changeBoard(b);
+    }
+  }
+  function ground(l) { return l && l.charAt(l.length - 1) === "i" ? l.slice(0, -1) : l; }   // "0810i" is the place inside the building of hex 0810
+  function hexText(l) { return ground(l) === l ? l : ground(l) + " (inside)"; }
+  var heatLayer = el("g", { "pointer-events": "none" }, svg);
+  var trails = el("g", {}, svg), units = el("g", {}, svg);
+
+  function point(cx, cy, dir, dist) {
+    var a = dir * Math.PI / 3 - Math.PI / 2;   // facing 0 (N) points up, clockwise
+    return [cx + dist * Math.cos(a), cy + dist * Math.sin(a)];
+  }
+
+  // ---- Princess's heat maps (CL21): the replay is played from the seed, so the map at any step is the memory she held then.
+  // Choosing a team draws its whole map; choosing one of its units draws only the hexes that unit could reach this turn.
+  var heat = data.heat || null;
+  if (heat) {
+    var opts = ['<option value="">Off</option>'];
+    var heatTeams = {};
+    heat.forEach(function (h) { Object.keys(h.maps).forEach(function (t) { heatTeams[t] = true; }); });
+    Object.keys(heatTeams).forEach(function (t) {
+      opts.push('<option value="team:' + esc(t) + '">' + esc(t) + ' (whole team)</option>');
+      SIDES.filter(function (u) { return teamOf(u) === t; }).forEach(function (u) { opts.push('<option value="unit:' + esc(u) + '">' + esc(u) + ' (its share)</option>'); });
+    });
+    $("heatSel").innerHTML = opts.join("");
+    $("heatBox").hidden = false;
+    $("heatSel").addEventListener("change", drawHeat);
+  }
+  function hexDist(a, b) {                                          // straight hex distance between two labels (even columns lower)
+    function cube(l) { var q = parseInt(l.slice(0, 2), 10) - 1, r = parseInt(l.slice(2), 10) - 1, z = r - (q - (q & 1)) / 2; return [q, -q - z, z]; }
+    var p = cube(a), c = cube(b);
+    return Math.max(Math.abs(p[0] - c[0]), Math.abs(p[1] - c[1]), Math.abs(p[2] - c[2]));
+  }
+  function drawHeat() {
+    heatLayer.innerHTML = "";
+    var v = heat ? $("heatSel").value : "";
+    if (!v) return;
+    var h = heat[idx], kind = v.slice(0, v.indexOf(":")), who = v.slice(v.indexOf(":") + 1);
+    var team = kind === "team" ? who : teamOf(who), map = h.maps[team];
+    if (!map) return;
+    var here = null, reach = 0;
+    if (kind === "unit") { var m = steps[idx].state[who]; if (!m || !m.hex || m.destroyed) return; here = m.hex; reach = h.reach[who] || 0; }
+    var labels = Object.keys(map).filter(function (l) { return !here || hexDist(here, l) <= reach; });
+    var top = Math.max.apply(null, Object.keys(map).map(function (l) { return map[l]; }));
+    labels.forEach(function (l) {
+      var a = 0.15 + 0.6 * map[l] / top;
+      el("polygon", { points: hexPts(l), fill: "rgb(230,90,20)", "fill-opacity": a.toFixed(2), stroke: "rgb(230,90,20)", "stroke-width": 0.8 * sc(l) }, heatLayer);
+    });
+    if (here) { var c = at(here), s0 = sc(here); el("circle", { cx: c[0], cy: c[1], r: (reach * 1.5 * R * s0).toFixed(0), fill: "none", stroke: sideVar(who), "stroke-dasharray": (4 * s0) + " " + (3 * s0), "stroke-width": 1 * s0, opacity: 0.6 }, heatLayer); }
+  }
+  // ---- the 3D tabletop (the same renderer as the play page: tabletop.js, three.js and the unit pictures, loaded from beside this page; where they
+  // are not there, as in a saved file opened alone, the 3D button stays hidden and the flat map is all there is)
+  var tt = null, is3d = false, host = null, flatBox = svg.getAttribute("viewBox"), camSig = "";
+  function at(l, up) {
+    if (!is3d) return centre(l);
+    var q = tt.project(l, 0, 0, up || 0);
+    return q && q.ok && Math.abs(q.x) < 50000 && Math.abs(q.y) < 50000 ? [q.x, q.y] : [-99999, -99999];
+  }
+  function sc(l) { if (!is3d) return 1; var q = tt.project(l, 0, 0, 0); return q ? q.scale * 34 / R : 1; }   // pixels per replay unit (the tabletop's hex is 34 across the middle, this page's 24)
+  function hexPts(l) {
+    if (!is3d) { var c = centre(l); return hexPoints(c[0], c[1]); }
+    var out = [];
+    for (var i = 0; i < 6; i++) { var q = tt.project(l, Math.cos(Math.PI / 3 * i), Math.sin(Math.PI / 3 * i), 0); if (!q || !q.ok) return "0,0 0,0 0,0"; out.push(q.x.toFixed(1) + "," + q.y.toFixed(1)); }
+    return out.join(" ");
+  }
+  function plain(c) { var s = document.createElement("span"); s.style.color = c; document.body.appendChild(s); var v = getComputedStyle(s).color; s.remove(); return v; }   // a css variable as a plain colour
+  function pref(k, d) { try { var v = localStorage.getItem("bm_" + k); return v == null ? d : v; } catch (e) { return d; } }   // the play page's looks (same device)
+  function loadScript(src) { return new Promise(function (ok, bad) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = function () { bad(new Error(src)); }; document.head.appendChild(s); }); }
+  function pieces() {
+    var st = steps[idx].state, list = [];
+    SIDES.forEach(function (side) { var m = st[side]; if (m.hex && !m.destroyed) list.push({ id: side, hex: m.hex, facing: m.facing, tons: data.mechs[side].tons, colour: plain(sideVar(side)), mech: data.mechs[side].name, prone: !!m.prone }); });
+    tt.setUnits(list); tt.setOccupied(list.map(function (u) { return u.hex; }));
+  }
+  function set3d(on) {
+    var map = svg.parentElement;
+    if (!on) {
+      is3d = false; if (tt) { tt.dispose(); tt = null; } if (host) { host.remove(); host = null; }
+      map.classList.remove("tt"); svg.setAttribute("viewBox", flatBox); terrain.style.display = ""; $("view3d").classList.remove("on"); show(idx); return Promise.resolve();
+    }
+    return Promise.resolve().then(function () { return window.THREE || loadScript("three.min.js"); }).then(function () { return window.BoardArt || loadScript("boardart.js"); }).then(function () { return window.Tabletop || loadScript("tabletop.js"); })
+      .then(function () { return window.MECH_SPRITES || loadScript("mechsprites.js").catch(function () {}); }).then(function () {
+        var c = document.createElement("canvas"); var gl = c.getContext("webgl") || c.getContext("experimental-webgl"); if (!gl) throw new Error("no WebGL");
+        host = document.createElement("div"); host.className = "tt-host"; map.classList.add("tt"); map.insertBefore(host, svg);
+        tt = window.Tabletop.create(host, { settings: { relief: +pref("t_relief", 280), glass: +pref("t_glass", 40), bevel: pref("t_bevel", "1") === "1", trees: pref("t_trees", "cone"), skin: pref("t_skin", "holo") } });
+        is3d = true; terrain.style.display = "none"; $("view3d").classList.add("on");
+        tt.onRender = function () { var q = tt.camera, w = host.clientWidth, h = host.clientHeight, s = [q.tx, q.tz, q.yaw, q.tilt, q.dist, q.persp, w, h].map(function (v) { return Math.round(v * 100) / 100; }).join(","); if (s === camSig) return; camSig = s; svg.setAttribute("viewBox", "0 0 " + Math.max(1, w) + " " + Math.max(1, h)); drawUnits(true); };
+        svg.setAttribute("viewBox", "0 0 " + host.clientWidth + " " + host.clientHeight);
+        tt.setBoard(data.board); fallenKey = "[]"; show(idx);
+      }).catch(function () { is3d = false; if (tt) { tt.dispose(); tt = null; } if (host) { host.remove(); host = null; } map.classList.remove("tt"); svg.setAttribute("viewBox", flatBox); terrain.style.display = ""; });
+  }
+  // the 3D button appears only when the tabletop's files are there beside this page
+  fetch("tabletop.js", { method: "HEAD" }).then(function (r) { if (r.ok) $("view3d").hidden = false; }).catch(function () {});
+  $("view3d").addEventListener("click", function () { set3d(!is3d); });
+  (function () {   // the camera: wheel zooms, a drag pans, a right-drag turns and tilts, two fingers pinch, twist and pan together
+    var ptrs = new Map(), moved = false;
+    svg.addEventListener("wheel", function (e) { if (!is3d) return; e.preventDefault(); tt.zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY); }, { passive: false });
+    svg.addEventListener("pointerdown", function (e) { if (!is3d) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = false; });
+    svg.addEventListener("pointermove", function (e) {
+      if (!is3d || !ptrs.has(e.pointerId)) return;
+      var prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      if (ptrs.size === 1) { var dx = e.clientX - prev[0], dy = e.clientY - prev[1]; if (Math.abs(dx) + Math.abs(dy) > 2) moved = true; if (e.buttons & 2) tt.orbitBy(dx, dy); else if (moved) tt.panBy(dx, dy, e.clientX, e.clientY); }
+      else if (ptrs.size === 2) { var v = Array.from(ptrs.values()); tt.pinch({ x: v[0][0], y: v[0][1] }, { x: v[1][0], y: v[1][1] }); moved = true; }
+    });
+    function up(e) { ptrs.delete(e.pointerId); if (is3d) tt.pinchEnd(); }
+    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+    svg.addEventListener("click", function (e) { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    svg.addEventListener("contextmenu", function (e) { if (is3d) e.preventDefault(); });
+  })();
+  function drawUnits(cameraOnly) {
+    trails.innerHTML = ""; units.innerHTML = "";
+    if (is3d && !cameraOnly) pieces();
+    drawFallen();
+    drawHeat();
+    var st = steps[idx].state, prev = idx > 0 ? steps[idx - 1].state : null, uh = is3d ? tt.unitHeight() : 0;
+    var crowd = {};                                           // units sharing a hex for a moment (a charge's end): fan them out
+    SIDES.forEach(function (side) { var h = ground(st[side].hex); if (h && !st[side].destroyed) (crowd[h] = crowd[h] || []).push(side); });
+    SIDES.forEach(function (side) {
+      var m = st[side];
+      if (!m.hex) return;
+      var s = sc(m.hex), p = at(m.hex, uh);
+      var group = crowd[ground(m.hex)] || [side];
+      if (group.length > 1) p = [p[0] + (group.indexOf(side) - (group.length - 1) / 2) * 12 * s, p[1]];
+      var colour = m.destroyed ? "var(--muted)" : sideVar(side);
+      if (prev && prev[side].hex && prev[side].hex !== m.hex) {
+        var q = at(prev[side].hex, uh);
+        el("line", { x1: q[0], y1: q[1], x2: p[0], y2: p[1], stroke: colour, "stroke-width": 2 * s, "stroke-dasharray": (4 * s) + " " + (3 * s), opacity: 0.8 }, trails);
+        el("circle", { cx: q[0], cy: q[1], r: 3 * s, fill: colour, opacity: 0.8 }, trails);
+      }
+      var g = el("g", {}, units);
+      var f = COMPASS[m.facing] || 0;
+      var tip = point(p[0], p[1], f, 21 * s), l = point(p[0], p[1], f - 0.45, 12 * s), r = point(p[0], p[1], f + 0.45, 12 * s);
+      if (!is3d || !m.destroyed) el("polygon", { points: tip.join(",") + " " + l.join(",") + " " + r.join(","), fill: colour }, g);
+      // flat map: the badge is the unit; 3D: the unit is a piece on the table and the badge a small tag above it
+      var bp = is3d ? [p[0], p[1] - 22 * s] : p, br = is3d ? 8 * s : 12.5 * s;
+      el("circle", { cx: bp[0], cy: bp[1], r: br, fill: colour, stroke: "var(--panel)", "stroke-width": 2 * s,
+        "stroke-dasharray": m.prone ? (3 * s) + " " + (2 * s) : "none", opacity: m.prone ? 0.75 : 1 }, g);
+      if (m.twist) {
+        var tw = point(p[0], p[1], f + m.twist, 11 * s);
+        el("line", { x1: p[0], y1: p[1], x2: tw[0], y2: tw[1], stroke: "var(--panel)", "stroke-width": 2.5 * s, "stroke-linecap": "round" }, g);
+      }
+      var t = el("text", { x: bp[0], y: bp[1] + (is3d ? 3.5 : 4) * s, "text-anchor": "middle", "font-size": (is3d ? 9 : 11) * s, "font-weight": 700, fill: "var(--panel)", "font-family": "Saira Condensed, sans-serif" }, g);
+      t.textContent = m.destroyed ? "✕" : badge(side);
+      var title = el("title", {}, g);
+      title.textContent = side + " " + data.mechs[side].name + " at " + hexText(m.hex) + " facing " + m.facing + (m.prone ? ", prone" : "") + (m.destroyed ? ", destroyed" : "");
+      g.style.cursor = "pointer";
+      g.addEventListener("click", function () { openSheets[side] = !openSheets[side]; drawSheets(); });
+    });
+  }
+
+  // ---- record sheets ----
+  function short(loc) {
+    return loc.split(" ").map(function (w) { return w.charAt(0); }).join("");
+  }
+  function bar(v, max, colour) {
+    var pct = max ? Math.max(0, Math.min(100, 100 * v / max)) : 0;
+    return '<div class="bar"><div style="width:' + pct.toFixed(0) + "%;background:" + colour + '"></div></div>';
+  }
+  function fmt(n) { return Math.round(n * 10) / 10; }
+  function deltaTxt(now, before) {
+    if (before === undefined || before === null) return "";
+    var d = fmt(now - before);
+    return d < 0 ? '<span class="delta">' + d + "</span>" : "";
+  }
+
+  // Who acted in this step (its record sheet is outlined): the units whose state or position changed.
+  function acting(side, st, prev) {
+    if (!prev) return false;
+    var a = st[side], b = prev[side];
+    return a.hex !== b.hex || a.hp !== b.hp || a.heat !== b.heat || a.prone !== b.prone;
+  }
+
+  function drawSheets() {
+    var st = steps[idx].state, prev = idx > 0 ? steps[idx - 1].state : null;
+    var order = TEAMS.reduce(function (acc, t) { return acc.concat(unitsOf(t)); }, []);
+    $("sheets").innerHTML = order.map(function (side) {
+      var h = data.mechs[side], m = st[side], pm = prev ? prev[side] : null;
+      var compact = many && !openSheets[side];
+      var chips = [];
+      if (m.destroyed) chips.push('<span class="chip dead">Destroyed</span>');
+      if (m.prone) chips.push('<span class="chip warn">Prone</span>');
+      if (m.shutdown) chips.push('<span class="chip warn">Shut down</span>');
+      var hpPct = h.max_hp ? 100 * m.hp / h.max_hp : 0;
+      var head = '<div class="sheet-head" data-side="' + esc(side) + '"><span class="side-tag" style="background:' + sideVar(side) + '">' + esc(side) + "</span>" +
+        "<h2>" + esc(h.name) + '</h2><span class="tons">' + h.tons + " t</span>" +
+        '<div class="chips">' + chips.join("") + "</div></div>";
+      var hpbar = '<div class="hpbar"><div style="width:' + hpPct.toFixed(0) + "%;background:" + sideVar(side) + '"></div></div>';
+      var cls = "sheet" + (compact ? " compact" : "") + (acting(side, st, prev) ? " acting" : "");
+      if (compact) {
+        return '<section class="' + cls + '" aria-label="' + esc(side) + ' record sheet">' + head +
+          '<div class="stats"><span>Hex <b>' + (hexText(m.hex) || "off board") + "</b></span><span>Heat <b>" + m.heat + "</b></span>" +
+          "<span>HP <b>" + fmt(m.hp) + "</b> / " + h.max_hp + deltaTxt(m.hp, pm && pm.hp) + "</span></div>" + hpbar + "</section>";
+      }
+      var rows = h.locations.map(function (loc) {
+        var max = h.max[loc], v = m.locs[loc], pv = pm ? pm.locs[loc] : null;
+        var rear = max[1] ? '<div class="cell">' + bar(v[1], max[1], "var(--armor)") + '<span class="num">' + fmt(v[1]) + "/" + max[1] + deltaTxt(v[1], pv && pv[1]) + "</span></div>" : "";
+        return "<tr" + (v[3] ? ' class="gone"' : "") + '><td class="loc" title="' + esc(loc) + '">' + short(loc) + "</td>" +
+          '<td><div class="cell">' + bar(v[0], max[0], "var(--armor)") + '<span class="num">' + fmt(v[0]) + "/" + max[0] + deltaTxt(v[0], pv && pv[0]) + "</span></div></td>" +
+          "<td>" + rear + "</td>" +
+          '<td><div class="cell">' + bar(v[2], max[2], "var(--structure)") + '<span class="num">' + fmt(v[2]) + "/" + max[2] + deltaTxt(v[2], pv && pv[2]) + "</span></div></td></tr>";
+      }).join("");
+      return '<section class="' + cls + '" aria-label="' + esc(side) + ' record sheet">' + head +
+        '<div class="stats"><span>Hex <b>' + (hexText(m.hex) || "off board") + "</b></span>" +
+        "<span>Facing <b>" + m.facing + "</b>" + (m.twist ? " (torso " + (m.twist > 0 ? "+" : "") + m.twist + ")" : "") + "</span>" +
+        "<span>Heat <b>" + m.heat + "</b></span>" +
+        (m.pilot_hits ? "<span>Pilot hits <b>" + m.pilot_hits + "</b></span>" : "") +
+        "<span>Armor + structure <b>" + fmt(m.hp) + "</b> / " + h.max_hp + deltaTxt(m.hp, pm && pm.hp) + "</span></div>" + hpbar +
+        '<table class="locs"><thead><tr><th>Loc</th><th>Armor</th><th>Rear</th><th>Structure</th></tr></thead><tbody>' + rows + "</tbody></table>" +
+        "</section>";
+    }).join("");
+    if (many) {
+      Array.prototype.forEach.call($("sheets").querySelectorAll(".sheet-head"), function (el) {
+        el.addEventListener("click", function () { var s = el.getAttribute("data-side"); openSheets[s] = !openSheets[s]; drawSheets(); });
+      });
+    }
+  }
+
+  // ---- log ----
+  var labelRegex = new RegExp("(" + SIDES.slice().sort(function (a, b) { return b.length - a.length; })
+    .map(function (l) { return esc(l).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")", "g");
+  function highlight(line) {
+    var s = esc(line);
+    s = s.replace(/^(\s*)(\[[^\]]+\])/, '$1<span class="tag">$2</span>');
+    s = s.replace(/\b(HIT)\b/g, '<span class="hit">$1</span>');
+    // A location or mech lost ("Center Torso DESTROYED!", "pushed off the battlefield - destroyed"),
+    // not "armor pts destroyed at armor".
+    s = s.replace(/(\bDESTROYED\b.*$|- destroyed\b.*$)/, '<span class="big">$1</span>');
+    s = s.replace(labelRegex, function (m) { return '<span class="u" style="color:' + sideVar(m) + '">' + m + "</span>"; });
+    return s;
+  }
+  // The ranged attack phase as people read it (CL17, the owner 2026-11-14; MegaMek's way): the first unit to fire, each of its
+  // weapons in the order it fires, and on a hit that hit's result right under it, before the next weapon and then the next
+  // unit; at the end of the phase, the piloting rolls one unit after another with what each failed roll did. The engine
+  // writes the same lines in its own order (every unit's to-hit rolls first, then every hit's damage, then the rolls), and
+  // the phase is one simultaneous exchange: this only re-sorts what was recorded, nothing is re-played. If the lines do not
+  // pair up as expected the step is shown as the engine wrote it.
+  function regroupRanged(lines) {
+    var HEAD = /^\s*\[Ranged\] .+? -> .+?: range /, ROLL = /^ {4}(\S.*?): needs \d+/, BLOCK = /^ {4}(\S.*?) (?:hit\b|homing missile misses)/;
+    var TAIL = /^(PSR trigger|Attack Phase PSR|FALL \(|.*Attack Phase PSR|Consciousness|.*consciousness)/;
+    var pre = [], units = [], blocks = [], middle = [], tail = [], cur = null, roll = null, blk = null, state = "decl";
+    function nextHit(n) { var k = 0; for (var u = 0; u < units.length; u++) for (var r = 0; r < units[u].rolls.length; r++) if (units[u].rolls[r].hit) { if (k === n) return units[u].rolls[r].weapon; k++; } return null; }
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i];
+      if (state !== "tail" && TAIL.test(l)) { state = "tail"; blk = null; }
+      if (state === "tail") { tail.push(l); continue; }
+      if (HEAD.test(l)) { cur = { head: l, pre: pre, lines: [], rolls: [] }; pre = []; units.push(cur); roll = null; continue; }
+      var m = ROLL.exec(l);
+      if (m && state === "decl" && cur) { roll = { line: l, weapon: m[1].replace(/ x\d+$/, ""), hit: /-> HIT/.test(l), more: [] }; cur.rolls.push(roll); continue; }
+      var bm = BLOCK.exec(l);
+      // a block starts where the next declared hit's weapon says so (not at "No critical hit", which also says "hit")
+      if (bm && !/->/.test(l.split(":")[0]) && bm[1] === nextHit(blocks.length)) { state = "resolve"; blk = { weapon: bm[1], lines: [l] }; blocks.push(blk); continue; }
+      if (state === "resolve") { (blk ? blk.lines : middle).push(l); continue; }
+      if (roll && /^ {6}/.test(l)) { roll.more.push(l); continue; }          // a roll's own notes (a jam, a streak miss)
+      if (cur && cur.rolls.length && !/^\s*\[Ranged\]/.test(l)) { middle.push(l); continue; }
+      if (cur && cur.rolls.length) { pre.push(l); continue; }          // a unit's twist / hold-back lines come before its attack line
+      if (cur) { cur.lines.push(l); continue; }
+      pre.push(l);
+    }
+    if (!units.length || !blocks.length && !tail.length) return null;
+    var out = [], used = 0;
+    for (var u = 0; u < units.length; u++) {
+      var un = units[u];
+      un.pre.forEach(function (x) { out.push(x); });
+      out.push(un.head);
+      un.lines.forEach(function (x) { out.push(x); });
+      for (var r = 0; r < un.rolls.length; r++) {
+        var ro = un.rolls[r];
+        out.push(ro.line);
+        ro.more.forEach(function (x) { out.push(x); });
+        if (ro.hit) {
+          var b = blocks[used];
+          if (!b || b.weapon !== ro.weapon) return null;                      // does not pair up: show the engine's order
+          used++;
+          b.lines.forEach(function (x) { var ind = x.length - x.replace(/^ +/, "").length; out.push(ind <= 2 ? "        " + x.trim() : "  " + x); });
+        }
+      }
+    }
+    if (used !== blocks.length) return null;
+    pre.forEach(function (x) { out.push(x); });
+    if (middle.length) { out.push(""); out.push("[Missile defence and other effects]"); middle.forEach(function (x) { out.push(x); }); }
+    if (tail.length) {
+      out.push(""); out.push("[End of the phase: piloting rolls and what failed ones did]");
+      tail.forEach(function (x, k) { if (k && /^PSR trigger|^Attack Phase PSR/.test(x) && !/^PSR trigger/.test(tail[k - 1]) && tail[k - 1].trim() !== "") out.push(""); out.push(x); });
+    }
+    return out;
+  }
+  function drawLog() {
+    var raw = steps[idx].log.filter(function (l) { return l.trim() !== ""; });
+    var lines = raw;
+    var box = $("logmodeBox"), can = /^Ranged/.test(steps[idx].phase);
+    box.hidden = !can;
+    if (can && $("logmode").checked) { var g = regroupRanged(raw); if (g) lines = g; else box.title = "This step's lines did not pair up, so they are shown in the engine's order."; }
+    $("log").innerHTML = lines.length ? lines.map(function (l) { return /^\[[^\]]+\]$/.test(l) ? '<span class="sect">' + esc(l) + "</span>" : highlight(l); }).join("\n") : '<span class="empty">Nothing logged in this step.</span>';
+    $("log").scrollTop = 0;
+  }
+
+  // ---- stepping ----
+  function show(i) {
+    idx = Math.max(0, Math.min(steps.length - 1, i));
+    var s = steps[idx];
+    $("stepTitle").textContent = s.turn ? "Turn " + s.turn + " · " + s.phase : s.phase;
+    $("stepCount").textContent = "Step " + (idx + 1) + " of " + steps.length;
+    $("scrub").value = idx;
+    drawUnits(); drawSheets(); drawLog();
+  }
+  function turnStart(dir) {
+    var t = steps[idx].turn + dir, i;
+    if (dir < 0 && steps[idx].phase !== steps.find(function (s) { return s.turn === steps[idx].turn; }).phase) t = steps[idx].turn;
+    for (i = 0; i < steps.length; i++) if (steps[i].turn === t) return i;
+    return dir < 0 ? 0 : steps.length - 1;
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "Play"; } }
+  function play() {
+    if (timer) return stop();
+    if (idx >= steps.length - 1) show(0);
+    $("play").textContent = "Pause";
+    timer = setInterval(function () { if (idx >= steps.length - 1) return stop(); show(idx + 1); }, 1100);
+  }
+  $("scrub").max = steps.length - 1;
+  $("scrub").addEventListener("input", function (e) { stop(); show(+e.target.value); });
+  $("prev").addEventListener("click", function () { stop(); show(idx - 1); });
+  $("next").addEventListener("click", function () { stop(); show(idx + 1); });
+  $("prevTurn").addEventListener("click", function () { stop(); show(turnStart(-1)); });
+  $("nextTurn").addEventListener("click", function () { stop(); show(turnStart(1)); });
+  $("play").addEventListener("click", play);
+  document.addEventListener("keydown", function (e) {
+    if (e.target && e.target.tagName === "INPUT" && e.target.type !== "range") return;
+    if (e.key === "ArrowRight") { stop(); show(e.shiftKey ? turnStart(1) : idx + 1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { stop(); show(e.shiftKey ? turnStart(-1) : idx - 1); e.preventDefault(); }
+    else if (e.key === " " && e.target.tagName !== "BUTTON") { play(); e.preventDefault(); }
+  });
+  // ---- event search (INTEGRATION__EVENTS.md): the same engine tools/search_events.py runs (events_query.js) ----
+  (function () {
+    var Q = window.EventsQuery, events = data.events;
+    if (!Q) return;
+    if (!events) {
+      $("evmsg").textContent = "This replay was made before event records existed, so it has no events to search.";
+      $("evform").hidden = true;
+      return;
+    }
+    var examples = JSON.parse($("events-examples").textContent);
+    var kinds = []; events.forEach(function (e) { if (kinds.indexOf(e.k) < 0) kinds.push(e.k); });
+    $("evmsg").textContent = events.length + " events in this battle. Pick a prepared search or fill in the fields; a result jumps to its turn and phase.";
+    $("evkind").innerHTML = '<option value="">(any)</option>' + kinds.map(function (k) { return "<option>" + esc(k) + "</option>"; }).join("");
+    $("evpreset").innerHTML = '<option value="">(choose)</option>' + examples.map(function (x, i) { return '<option value="' + i + '">' + esc(x.name + ": " + x.what) + "</option>"; }).join("");
+    $("evpreset").addEventListener("change", function () {
+      var x = examples[+$("evpreset").value]; if (x) $("evjson").value = JSON.stringify(x.query, null, 1);
+    });
+    function fromFields() {
+      var step = {}, kind = $("evkind").value;
+      if (kind) step.kind = kind;
+      var where = Q.parseWhere($("evwhere").value);
+      if (Object.keys(where).length) step.where = where;
+      var q = { steps: [step] };
+      if ($("evgroup").value.trim()) q.group = $("evgroup").value.split(",").map(function (s) { return s.trim(); });
+      if ($("evcount").value.trim()) { var c = Q.parseWhere("n" + $("evcount").value.trim()).n; q.count = typeof c === "object" ? c : { eq: c }; }
+      return q;
+    }
+    // the replay step an event belongs to: movement events sit in their unit's "<unit> moves" step
+    function stepFor(ev) {
+      var phase = { ranged: "Ranged attacks", physical: "Physical attacks", heat: "Heat and end phase", end: "Heat and end phase", deployment: "Deployment" }[ev.p];
+      var i, first = -1;
+      for (i = 0; i < steps.length; i++) {
+        if (steps[i].turn !== ev.t && ev.p !== "deployment") continue;
+        if (first < 0) first = i;
+        if (phase && steps[i].phase === phase) return i;
+        if (ev.p === "movement" && ev.u && steps[i].phase === ev.u + " moves") return i;
+      }
+      if (ev.p === "movement") for (i = 0; i < steps.length; i++) if (steps[i].turn === ev.t && / moves$/.test(steps[i].phase)) return i;
+      return Math.max(first, 0);
+    }
+    function run() {
+      var q, out = $("evresults");
+      out.innerHTML = "";
+      try {
+        // the JSON box rules once it has been picked from a prepared search or typed in; editing a field hands the rule back
+        q = $("evjson").dataset.fromJson === "1" ? JSON.parse($("evjson").value) : fromFields();
+        $("evjson").value = JSON.stringify(q, null, 1);
+        var r = Q.run(q, events, data.teams || {});
+        $("evcounts").textContent = r.matches.length + (r.capped ? "+" : "") + " match" + (r.matches.length === 1 ? "" : "es") + " in this battle";
+        r.matches.forEach(function (m) {
+          var li = document.createElement("li"), at = stepFor(m.events[0]);
+          li.innerHTML = "<b>Turn " + m.t + " · " + esc(m.p) + "</b>" + (m.count ? " (" + m.count + " events)" : "") + m.events.slice(0, 6).map(function (e) { return "<small>" + esc(Q.describe(e)) + "</small>"; }).join("");
+          li.addEventListener("click", function () { stop(); show(at); Array.prototype.forEach.call(out.children, function (c) { c.classList.remove("on"); }); li.classList.add("on"); });
+          out.appendChild(li);
+        });
+      } catch (err) {
+        $("evcounts").textContent = "Query problem: " + err.message;
+      }
+    }
+    $("evjson").addEventListener("input", function () { $("evjson").dataset.fromJson = "1"; });
+    ["evkind", "evwhere", "evgroup", "evcount"].forEach(function (id) { $(id).addEventListener("input", function () { $("evjson").dataset.fromJson = ""; }); });
+    $("evpreset").addEventListener("change", function () { $("evjson").dataset.fromJson = "1"; run(); });
+    $("evrun").addEventListener("click", run);
+  })();
+  show(0);
+})();
+</script>
