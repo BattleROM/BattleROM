@@ -67,7 +67,7 @@ function drawDropLines(layer) {
 function syncTabletop() {
   const live = S.units.filter(PT.onMap);
   const gs = ghostSpot();
-  MV.setUnits(live.map((u) => ({ id: u.id, hex: u.hex, facing: u.facing, torso: PT.stands(u) ? u.facing : torsoFacing(u), tons: u.tons, colour: teamColour(u), mech: u.mech, prone: !!u.prone, sel: S.sel === u.id, foe: u.team !== S.myTeam, ...PT.piece(u) }))
+  MV.setUnits(live.map((u) => ({ id: u.id, hex: u.hex, facing: u.gun_facing || u.facing, torso: u.gun_facing || (PT.stands(u) ? u.facing : torsoFacing(u)), tons: u.tons, colour: teamColour(u), mech: u.mech, prone: !!u.prone, sel: S.sel === u.id, foe: u.team !== S.myTeam, ...PT.piece(u) }))
     .concat(gs ? [{ id: "ghost", hex: gs.hex, facing: gs.facing, tons: gs.u.tons, colour: teamColour(gs.u), mech: gs.u.mech, ghost: true, ...PT.ghost(gs.u, gs.hex) }] : []));
   MV.setOccupied(live.map((u) => u.hex));
   const f = live.map((u) => ({ label: u.hex, up: 24 })); if (S.path) for (const st of S.path) f.push({ label: st.hex, up: 12 }); if (S.dest) f.push({ label: S.dest, up: 12 });
@@ -1439,7 +1439,7 @@ function drawMoved(layer) {
     if (u.destroyed || !u.route || u.route.length < 2 || !u.moved) continue;
     const pts = [...u.route.filter((h) => S.board.hexes[gnd(h)]), ...(u.hex && u.route[u.route.length - 1] !== u.hex ? [u.hex] : [])].map((h) => at(h, 0));
     if (pts.length < 2) continue;
-    const hi = focus.has(u.id), col = u.team !== S.myTeam ? "#e07468" : "#8fd1ff";
+    const hi = focus.has(u.id), col = O.cvd ? teamColour(u) : u.team !== S.myTeam ? "#e07468" : "#8fd1ff";
     el("polyline", { points: pts.map((p) => p.join(",")).join(" "), fill: "none", stroke: col, "stroke-width": hi ? 3 : 1.8, "stroke-opacity": hi ? ".8" : ".28", "stroke-linejoin": "round", "stroke-dasharray": hi ? "" : "5 4", "pointer-events": "none" }, layer);
   }
 }
