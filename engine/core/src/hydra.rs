@@ -17,6 +17,7 @@
 //!   HYDRA_LOBBED           artillery, and indirect fire through a spotter that could yet get there (2026-12-22) [false]
 //!   HYDRA_LOOKAHEAD        a lone unit weighs the next turn's ground too (2026-12-22) [0]
 //!   HYDRA_KEEP_RANGE       a side that is faster and shoots further stays out of reach (2026-12-23; hydra_range.rs) [false]
+//!   HYDRA_BASE             a trade is judged against the exchange at the ranges the units stand at (2027-01-01; hydra_range.rs) ["best": every gun at its best range]
 use crate::move_options::Label;
 use crate::battle::{Battle, UnitId};
 use crate::fasthash::HashMap;
@@ -736,7 +737,8 @@ fn artillery_danger(b: &mut Battle, mover: UnitId, enemy: UnitId, hexes: &[(i64,
                     if let Some(x) = extra {
                         let hit = crate::combat::hit_probability(base + x);
                         let close = crate::combat::hit_probability(base + x - 2) - hit;
-                        hurt = shells.iter().map(|(full, splash)| hit * full + close * splash).sum::<f64>() / targets;
+                        let share = crate::artillery::splash_share(&b.board, to, m_h); // (a shell next door may not reach it: Core p.181)
+                        hurt = shells.iter().map(|(full, splash)| hit * full + close * share * splash).sum::<f64>() / targets;
                     }
                 }
                 at.insert(to, hurt);
@@ -1011,7 +1013,9 @@ fn choose_movement_inner(b: &mut Battle, memo: &mut AttentionMemo, mover: UnitId
     let mean = |side: &[Entry]| side.iter().map(|e| price.get(&e.unit).copied().unwrap_or(1.0)).sum::<f64>() / side.len().max(1) as f64;
     // A side that can keep out of the enemy's reach is measured by the turn it can keep, not by both sides' guns at their best range (hydra_range.rs)
     let kept = if crate::hydra_range::is_on(b) { crate::hydra_range::typical_turn(b, &mine, &theirs) } else { None };
-    let (my_fire, its_fire) = kept.unwrap_or_else(|| (mine.iter().map(|e| e.guns).sum(), theirs.iter().map(|e| e.guns).sum()));
+    // ... and otherwise by the exchange at the ranges the two sides stand at now, not every gun at its best range (hydra_range::present_turn)
+    let present = if kept.is_none() && crate::hydra_range::present_is_on(b) { crate::hydra_range::present_turn(b, &mine, &theirs) } else { None };
+    let (my_fire, its_fire) = kept.or(present).unwrap_or_else(|| (mine.iter().map(|e| e.guns).sum(), theirs.iter().map(|e| e.guns).sum()));
     let d0 = STEP_FIRE * mean(&theirs) * my_fire;
     let r0 = STEP_FIRE * mean(&mine) * its_fire;
     let rate = |g: f64, c: f64, risk: f64| (d0 + g) / (r0 + c + risk).max(1e-9);
@@ -1964,6 +1968,9 @@ pub fn shell_hex(b: &mut Battle, attacker: UnitId) -> Option<(String, Vec<crate:
     for h in spots {
         let Ok(label) = hex_geometry::hex_label(h.0, h.1) else { continue };
         let Ok(ctx) = ha::prepare(b, attacker, &label, true) else { continue };
+        // whom a shell there would reach (Core p.181)
+        let level = crate::artillery::burst_level(&b.board, h, false);
+        let under: Vec<(i64, f64)> = units.iter().filter(|(_, at, _)| hex_distance(*at, h) <= 1).filter(|(u, _, _)| crate::artillery::blast_hits(b, h, level, *u).is_some()).map(|(_, at, p)| (hex_distance(*at, h), *p)).collect();
         let bears = |b: &Battle, w: &crate::equipment::ItemId| {
             if !ctx.secondary {
                 // its first declaration: any twist it may still make
@@ -1983,7 +1990,7 @@ pub fn shell_hex(b: &mut Battle, attacker: UnitId) -> Option<(String, Vec<crate:
             let heat = crate::fire_modes::heat(b, attacker, w, &r.plan);
             let Ok(tn) = ha::weapon_tn(b, &ctx, w, &r) else { continue };
             let (full, splash) = (crate::weapon_profiles::arrow_damage(b, attacker, w) as f64, crate::weapon_profiles::splash(b, attacker, w) as f64);
-            let blast: f64 = units.iter().map(|(_, at, p)| match hex_distance(*at, h) { 0 => p * full, 1 => p * splash, _ => 0.0 }).sum();
+            let blast: f64 = under.iter().map(|(d, p)| if *d == 0 { p * full } else { p * splash }).sum();
             let v = crate::combat::hit_probability(tn) * blast;
             if v > 0.0 && heat <= left {
                 left -= heat;
